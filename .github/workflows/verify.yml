@@ -1,0 +1,50 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Check formatting, vet and test
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+          go test ./...
+      - name: Build
+        run: go build -trimpath -o dbbench ./cmd/dbbench
+      - name: Measure all engines on the smoke profile
+        run: ./dbbench run -profile smoke -output results
+      - name: Upload results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: artifact
+        if: always()
+        with:
+          name: smoke-results-${{ github.run_attempt }}
+          path: results/
+          if-no-files-found: ignore
+      - name: Write Markdown job summary
+        if: always()
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          if test -f results/results.json; then
+            ./dbbench report -summary "$GITHUB_STEP_SUMMARY" -artifact-url "$ARTIFACT_URL"
+          else
+            printf '# Smoke benchmark did not start\n\nSee the failing job step for diagnostics.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi

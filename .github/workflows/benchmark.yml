@@ -1,0 +1,110 @@
+name: Benchmark
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '4'
+    outputs:
+      artifact-url: ${{ steps.artifact.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go build -trimpath -o dbbench ./cmd/dbbench
+      - name: Measure all seven engines
+        run: timeout --signal=TERM --kill-after=60s 38m ./dbbench run -profile full -output results
+      - name: Upload Markdown and JSON
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: benchmark-results-${{ github.run_attempt }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Write Markdown job summary
+        if: always()
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          if test -f results/results.json; then
+            ./dbbench report -summary "$GITHUB_STEP_SUMMARY" -artifact-url "$ARTIFACT_URL"
+          else
+            printf '# Full benchmark did not start\n\nSee the failing job step for diagnostics.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  archive:
+    needs: measure
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: benchmark-history
+          path: benchmark-history
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: benchmark-results-${{ github.run_attempt }}
+          path: results/
+      - name: Build history and website
+        env:
+          ARTIFACT_URL: ${{ needs.measure.outputs.artifact-url }}
+        run: |
+          go build -trimpath -o dbbench ./cmd/dbbench
+          target="benchmark-history/runs/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ./dbbench report -artifact-url "$ARTIFACT_URL" -output "$target"
+          ./dbbench report -history benchmark-history/runs -site site
+      - name: Archive successful result
+        working-directory: benchmark-history
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "runs/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive benchmark $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            git push origin HEAD:benchmark-history
+          fi
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9ae92b16b8254a0d
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: site/
+  deploy:
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: deployment
