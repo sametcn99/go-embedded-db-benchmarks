@@ -1,0 +1,109 @@
+name: Publish benchmark results
+on:
+  workflow_run:
+    workflows: [Benchmark]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: ID of a completed Benchmark run with successful measurements
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-publication
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: >
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+        with:
+          ref: benchmark-history
+          path: benchmark-history
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Resolve successful benchmark artifact
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+        run: |
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          base="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID"
+          attempt=$(gh api "$base" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.path == ".github/workflows/benchmark.yml" and .head_branch == "main"
+              and .head_repository.full_name == $repo and .status == "completed") | .run_attempt
+          ')
+          gh api "$base/attempts/$attempt/jobs" | jq -e '
+            .jobs | any(.name == "measure" and .conclusion == "success")
+          '
+          artifact="benchmark-results-$attempt"
+          artifact_id=$(gh api "$base/artifacts?name=$artifact" --jq '.artifacts[] | select(.expired == false) | .id')
+          [[ "$artifact_id" =~ ^[0-9]+$ ]]
+          {
+            printf 'run-id=%s\n' "$SOURCE_RUN_ID"
+            printf 'report-id=%s-%s\n' "$SOURCE_RUN_ID" "$attempt"
+            printf 'artifact-name=%s\n' "$artifact"
+            printf 'artifact-url=%s/%s/actions/runs/%s/artifacts/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$SOURCE_RUN_ID" "$artifact_id"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.source.outputs.artifact-name }}
+          run-id: ${{ steps.source.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: results/
+      - name: Build history and website
+        env:
+          ARTIFACT_URL: ${{ steps.source.outputs.artifact-url }}
+          REPORT_ID: ${{ steps.source.outputs.report-id }}
+        run: |
+          go build -trimpath -o dbbench ./cmd/dbbench
+          ./dbbench report -artifact-url "$ARTIFACT_URL" -output "benchmark-history/runs/$REPORT_ID"
+          ./dbbench report -history benchmark-history/runs -site site
+      - name: Archive successful result
+        working-directory: benchmark-history
+        env:
+          REPORT_ID: ${{ steps.source.outputs.report-id }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "runs/$REPORT_ID"
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive benchmark $REPORT_ID"
+            git push origin HEAD:benchmark-history
+          fi
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: site/
+
+  deploy:
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: deployment
