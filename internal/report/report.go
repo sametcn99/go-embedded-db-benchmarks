@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sametcn99/db-benchmarks/internal/bench"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/bench"
 )
 
 const methodology = "The same seeded fixture and operation trace are used across engines. " +

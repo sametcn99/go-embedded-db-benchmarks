@@ -13,7 +13,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sametcn99/db-benchmarks/internal/engine"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/engine"
 )
 
 func RunWorker(ctx context.Context, work Work, executable string) (Trial, error) {

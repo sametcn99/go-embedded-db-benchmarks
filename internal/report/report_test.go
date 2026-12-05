@@ -1,14 +1,15 @@
 package report
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sametcn99/db-benchmarks/internal/bench"
-	"github.com/sametcn99/db-benchmarks/internal/engine"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/bench"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/engine"
 )
 
 func TestReportRatesAndFailures(t *testing.T) {
@@ -26,7 +27,7 @@ func TestReportRatesAndFailures(t *testing.T) {
 	data := bench.Report{
 		Schema: bench.Version, ID: "test-1", Status: "Failed", Profile: "full", Repeats: 3,
 		Scenarios:   []bench.Scenario{s},
-		ArtifactURL: "https://github.com/sametcn99/db-benchmarks/actions/runs/1/artifacts/2",
+		ArtifactURL: "https://github.com/sametcn99/go-embedded-db-benchmarks/actions/runs/1/artifacts/2",
 		Trials: []bench.Trial{
 			{Repeat: 1, Engine: engine.Info{ID: "test"}, Results: []bench.Result{good(2e9)}},
 			{Repeat: 2, Engine: engine.Info{ID: "test"}, Results: []bench.Result{good(1e9)}},
@@ -59,30 +60,49 @@ func TestReportRatesAndFailures(t *testing.T) {
 
 func TestSitePublishesHistoryAndLatest(t *testing.T) {
 	history := t.TempDir()
+	frontend := t.TempDir()
 	out := t.TempDir()
+	if err := os.Mkdir(filepath.Join(frontend, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(frontend, "index.html"), []byte(`<html><head><script src="./assets/app.js"></script></head></html>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(frontend, "assets", "app.js"), []byte("void 0"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	for i, id := range []string{"run-1", "run-2"} {
 		data := bench.Report{Schema: bench.Version, ID: id, Status: "Passed", Profile: "full", Started: time.Unix(int64(i), 0)}
 		if err := Write(filepath.Join(history, id), "", data); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := Site(history, out); err != nil {
+	if err := Site(history, out, frontend); err != nil {
 		t.Fatal(err)
 	}
-	for file, links := range map[string][]string{
-		"index.html":            {"runs/run-2/results.json", "runs/run-2/index.html"},
-		"history.html":          {"runs/run-1/index.html", "runs/run-2/index.html"},
-		"runs/run-1/index.html": {"../../history.html", "./report.md"},
-		"runs/run-2/index.html": {"../../history.html", "./results.json"},
-	} {
+	for file, base := range map[string]string{"index.html": "./", "history.html": "./", "runs/run-1/index.html": "../../", "runs/run-2/index.html": "../../"} {
 		raw, err := os.ReadFile(filepath.Join(out, file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, href := range links {
-			if !strings.Contains(string(raw), `href="`+href+`"`) {
-				t.Errorf("%s does not link to %s", file, href)
-			}
+		if !strings.Contains(string(raw), `<base href="`+base+`">`) || !strings.Contains(string(raw), "./assets/app.js") {
+			t.Errorf("incorrect frontend paths in %s", file)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index historyIndex
+	if err := json.Unmarshal(raw, &index); err != nil {
+		t.Fatal(err)
+	}
+	if index.Latest != "run-2" || len(index.Runs) != 2 || index.Runs[1].ID != "run-1" {
+		t.Fatalf("invalid latest run or history: %+v", index)
+	}
+	for _, path := range []string{"runs/run-1/results.json", "runs/run-2/report.md", "assets/app.js"} {
+		if _, err := os.Stat(filepath.Join(out, path)); err != nil {
+			t.Error(err)
 		}
 	}
 }

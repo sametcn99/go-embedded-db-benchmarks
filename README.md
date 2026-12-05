@@ -1,8 +1,8 @@
-# db-benchmarks
+# go-embedded-db-benchmarks
 
-db-benchmarks measures seven embedded database engines with reproducible record fixtures and comparable durability settings. It exercises direct storage calls and a local Go HTTP CRUD server.
+go-embedded-db-benchmarks measures seven embedded database engines with reproducible record fixtures and comparable durability settings. It exercises direct storage calls and a local Go HTTP CRUD server.
 
-[Latest full benchmark](https://sametcn99.github.io/db-benchmarks/) · [Run history](https://sametcn99.github.io/db-benchmarks/history.html) · [GitHub Actions](https://github.com/sametcn99/db-benchmarks/actions/workflows/benchmark.yml)
+[Latest full benchmark](https://sametcn99.github.io/go-embedded-db-benchmarks/) · [Run history](https://sametcn99.github.io/go-embedded-db-benchmarks/history.html) · [GitHub Actions](https://github.com/sametcn99/go-embedded-db-benchmarks/actions/workflows/benchmark.yml)
 
 ## Run locally
 
@@ -50,6 +50,20 @@ The database workload uses one ordered key and one opaque value. Its SQL results
 Implement the store interface in `internal/engine` and register the adapter in `engine.All`. Run its shared contract tests, then use `dbbench run -engines your-engine` to exercise the catalog. Add new workloads to the catalog with explicit capability requirements and a deterministic operation trace. Result rendering discovers every engine and scenario from the worker output.
 
 A future runtime can add engines through the [worker protocol](docs/worker-protocol.md). Use `dbbench run -worker /path/to/worker -engines your-engine` to run it through the same orchestrator and report generator.
+
+## Explore results
+
+The React explorer provides search by scenario, engine toggles, record-size and concurrency filters, sortable metric columns, operation-level latency details and CSV export of the visible rows. Filters are encoded in shareable run links. The history page links to each permanent run and its complete Markdown and JSON downloads.
+
+To build the website locally, prepare a history directory with each successful full run in `history/<run-id>/results.json`. Build the explorer with Node 24 and assemble the static site with the Go CLI.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+./dbbench report -history history -site site
+```
+
+Serve the `site` directory with a static HTTP server to preview the explorer.
 
 ## CI and publishing
 

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/sametcn99/db-benchmarks/internal/bench"
-	"github.com/sametcn99/db-benchmarks/internal/engine"
-	"github.com/sametcn99/db-benchmarks/internal/report"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/bench"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/engine"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/report"
 )
 
 func main() {
@@ -95,13 +95,14 @@ func command(ctx context.Context, args []string) error {
 		out := flags.String("output", "results", "Output directory")
 		summary := flags.String("summary", "", "Append summary to this path")
 		history := flags.String("history", "", "Directory containing successful run subdirectories")
-		site := flags.String("site", "", "Output directory for static HTML and downloads")
+		site := flags.String("site", "", "Output directory for the static explorer and downloads")
+		frontend := flags.String("frontend", "web/dist", "Directory containing the built React frontend")
 		artifact := flags.String("artifact-url", "", "GitHub Actions artifact URL")
 		if err := parse(flags, args[1:]); err != nil {
 			return err
 		}
 		if *site != "" {
-			return report.Site(*history, *site)
+			return report.Site(*history, *site, *frontend)
 		}
 		data, err := report.Read(*input)
 		if err != nil {

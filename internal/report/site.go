@@ -2,56 +2,87 @@ package report
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
-	"html/template"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
+	"time"
 
-	"github.com/sametcn99/db-benchmarks/internal/bench"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/bench"
 )
 
-var pages = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · db-benchmarks</title>
-<style>
-:root{color-scheme:light dark;--bg:#f7f8fa;--ink:#172432;--muted:#516479;--line:#ccd5df;--surface:#fff;--accent:#095d87}
-@media(prefers-color-scheme:dark){:root{--bg:#111820;--ink:#e4edf5;--muted:#afbdcb;--line:#384b5f;--surface:#192532;--accent:#8cd1f5}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif}header,main,footer{width:min(100% - 2rem,76rem);margin:auto}header{border-bottom:1px solid var(--line);padding:1.4rem 0}nav{display:flex;align-items:center;gap:1.4rem;flex-wrap:wrap}nav strong{font-family:ui-monospace,monospace;margin-right:auto}a{color:var(--accent);text-underline-offset:.18em}a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}main{padding:2.1rem 0}h1,h2,h3{line-height:1.25}h1{font-size:clamp(2rem,6vw,3.1rem);letter-spacing:-.04em;margin:.2em 0 .5em}h2{margin-top:2.4rem;font-size:1.55rem}h3{font-size:1.1rem;overflow-wrap:anywhere}p,li{max-width:78ch}footer{border-top:1px solid var(--line);padding:1.25rem 0 2.25rem;color:var(--muted)}.scroller{overflow-x:auto;border:1px solid var(--line);border-radius:.55rem;margin:1rem 0}.scroller:focus-visible{outline:2px solid var(--accent)}table{border-collapse:collapse;width:100%;background:var(--surface);font-size:.875rem;font-variant-numeric:tabular-nums}th,td{padding:.55rem .75rem;text-align:left;white-space:nowrap}th{background:var(--bg)}tr+tr td{border-top:1px solid var(--line)}code,pre{font-family:ui-monospace,monospace}pre{padding:1rem;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:.55rem}.downloads{display:flex;gap:1rem;flex-wrap:wrap}ul{padding-left:1.4rem}
-</style>
-</head>
-<body>
-<header><nav aria-label="Main navigation"><strong>db-benchmarks</strong><a href="{{.Root}}index.html">Latest results</a><a href="{{.Root}}history.html">Run history</a><a href="https://github.com/sametcn99/db-benchmarks">GitHub</a></nav></header>
-<main id="main">
-{{if .Download}}<div class="downloads"><a href="{{.Download}}report.md">Markdown report</a><a href="{{.Download}}results.json">Raw JSON</a>{{if .Permanent}}<a href="{{.Download}}index.html">Permanent link</a>{{end}}</div>{{end}}
-{{.Body}}
-</main>
-<footer>Embedded database benchmarks</footer>
-</body>
-</html>`))
+type runSummary struct {
+	ID      string    `json:"id"`
+	Commit  string    `json:"commit"`
+	Started time.Time `json:"started_utc"`
+	Engines int       `json:"engine_count"`
+}
 
-type page struct {
-	Title, Root, Download string
-	Permanent             bool
-	Body                  template.HTML
+type historyIndex struct {
+	Schema int          `json:"schema_version"`
+	Latest string       `json:"latest"`
+	Runs   []runSummary `json:"runs"`
 }
 
 var safeID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,79}$`)
 
-func Site(history, output string) error {
-	if history == "" || output == "" {
-		return fmt.Errorf("site requires history and output directories")
+// Site assembles a built React frontend and benchmark history for static hosting.
+func Site(history, output, frontend string) error {
+	if history == "" || output == "" || frontend == "" {
+		return fmt.Errorf("site requires history, output and frontend directories")
 	}
-	entries, err := os.ReadDir(history)
+	shell, err := os.ReadFile(filepath.Join(frontend, "index.html"))
+	if err != nil {
+		return fmt.Errorf("read built frontend index: %w", err)
+	}
+	if !bytes.Contains(shell, []byte("<head>")) {
+		return fmt.Errorf("built frontend has no HTML head")
+	}
+	runs, err := readHistory(history)
 	if err != nil {
 		return err
+	}
+	if err := copyAssets(frontend, output); err != nil {
+		return err
+	}
+	render := func(path, base string) error {
+		page := bytes.Replace(shell, []byte("<head>"), []byte("<head>\n    <base href=\""+base+"\">"), 1)
+		return os.WriteFile(path, page, 0644)
+	}
+	index := historyIndex{Schema: bench.Version, Latest: runs[0].ID}
+	for _, run := range runs {
+		dir := filepath.Join(output, "runs", run.ID)
+		if err := Write(dir, "", run); err != nil {
+			return err
+		}
+		if err := render(filepath.Join(dir, "index.html"), "../../"); err != nil {
+			return err
+		}
+		engines, _ := group(run)
+		index.Runs = append(index.Runs, runSummary{run.ID, run.Commit, run.Started, len(engines)})
+	}
+	data, err := json.MarshalIndent(index, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(output, "manifest.json"), append(data, '\n'), 0644); err != nil {
+		return err
+	}
+	for _, name := range []string{"index.html", "history.html"} {
+		if err := render(filepath.Join(output, name), "./"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readHistory(history string) ([]bench.Report, error) {
+	entries, err := os.ReadDir(history)
+	if err != nil {
+		return nil, err
 	}
 	var runs []bench.Report
 	for _, entry := range entries {
@@ -60,73 +91,34 @@ func Site(history, output string) error {
 		}
 		data, err := Read(filepath.Join(history, entry.Name(), "results.json"))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if data.Status != "Passed" || data.Profile != "full" || data.ID != entry.Name() || !safeID.MatchString(data.ID) {
-			return fmt.Errorf("invalid successful history entry %q", entry.Name())
+			return nil, fmt.Errorf("invalid successful history entry %q", entry.Name())
 		}
 		runs = append(runs, data)
 	}
 	if len(runs) == 0 {
-		return fmt.Errorf("no full reports in history")
+		return nil, fmt.Errorf("no full reports in history")
 	}
 	slices.SortFunc(runs, func(a, b bench.Report) int { return b.Started.Compare(a.Started) })
-	if err := os.MkdirAll(output, 0755); err != nil {
-		return err
-	}
-	for _, run := range runs {
-		dir := filepath.Join(output, "runs", run.ID)
-		if err := Write(dir, "", run); err != nil {
-			return err
-		}
-		body, err := render(markdown(run, true))
+	return runs, nil
+}
+
+func copyAssets(frontend, output string) error {
+	source := os.DirFS(frontend)
+	return fs.WalkDir(source, "assets", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if err := renderPage(filepath.Join(dir, "index.html"), page{run.ID, "../../", "./", false, body}); err != nil {
+		target := filepath.Join(output, filepath.FromSlash(path))
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		data, err := fs.ReadFile(source, path)
+		if err != nil {
 			return err
 		}
-	}
-	latest := runs[0]
-	dir := "runs/" + latest.ID + "/"
-	latestMD := strings.Replace(markdown(latest, true), "(results.json)", "("+dir+"results.json)", 1)
-	body, err := render(latestMD)
-	if err != nil {
-		return err
-	}
-	if err := renderPage(filepath.Join(output, "index.html"), page{"Latest results", "./", dir, true, body}); err != nil {
-		return err
-	}
-	var historyMD strings.Builder
-	fmt.Fprint(&historyMD, "# Run history\n\n| Started (UTC) | Run | Commit | Downloads |\n| --- | --- | --- | --- |\n")
-	for _, run := range runs {
-		base := "runs/" + run.ID + "/"
-		fmt.Fprintf(&historyMD, "| %s | [%s](%sindex.html) | `%.12s` | [Markdown](%sreport.md) · [JSON](%sresults.json) |\n",
-			run.Started.Format("2006-01-02 15:04:05"), run.ID, base, safe(run.Commit), base, base)
-	}
-	body, err = render(historyMD.String())
-	if err != nil {
-		return err
-	}
-	return renderPage(filepath.Join(output, "history.html"), page{"Run history", "./", "", false, body})
-}
-
-func render(md string) (template.HTML, error) {
-	var body bytes.Buffer
-	parser := goldmark.New(goldmark.WithExtensions(extension.Table))
-	if err := parser.Convert([]byte(md), &body); err != nil {
-		return "", err
-	}
-	// Goldmark omits raw HTML. These wrappers let keyboard users scroll wide tables.
-	html := strings.ReplaceAll(body.String(), "<table>", `<div class="scroller" tabindex="0" role="region" aria-label="Benchmark table"><table>`)
-	html = strings.ReplaceAll(html, "</table>", "</table></div>")
-	return template.HTML(html), nil
-}
-
-func renderPage(path string, p page) error {
-	var output bytes.Buffer
-	if err := pages.Execute(&output, p); err != nil {
-		return err
-	}
-	return os.WriteFile(path, output.Bytes(), 0644)
+		return os.WriteFile(target, data, 0644)
+	})
 }

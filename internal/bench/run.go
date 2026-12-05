@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sametcn99/db-benchmarks/internal/engine"
+	"github.com/sametcn99/go-embedded-db-benchmarks/internal/engine"
 )
 
 var engineID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)

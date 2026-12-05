@@ -1,3 +1,5 @@
 /dbbench
 /results/
 /site/
+/web/dist/
+/web/node_modules/

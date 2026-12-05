@@ -1,4 +1,4 @@
-module github.com/sametcn99/db-benchmarks
+module github.com/sametcn99/go-embedded-db-benchmarks
 
 go 1.27.4
 
@@ -9,7 +9,6 @@ require (
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/syndtr/goleveldb v1.0.0
-	github.com/yuin/goldmark v1.8.7
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/sys v0.45.0
 )
