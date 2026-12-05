@@ -265,9 +265,19 @@ func markdown(data bench.Report, detailed bool) string {
 		seen[e.ID] = true
 		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", safe(e.ID), safe(e.Version), safe(e.Driver), safe(trial.Runtime), safe(e.Durability))
 	}
-	fmt.Fprintf(&b, "\n## Reproduce\n\nBuild with the Go toolchain in `go.mod` and CGO enabled.\n\n"+
-		"```sh\ngo build -o dbbench ./cmd/dbbench\nGOMAXPROCS=%d ./dbbench run -profile %s -seed %d -engines %s -output results\n```\n",
-		max(1, data.Host.GoMaxProcs), safe(data.Profile), data.Seed, strings.Join(engines, ","))
+	var initialOrder []string
+	for _, trial := range data.Trials {
+		if trial.Repeat == 1 && trial.Engine.ID != "filesystem" {
+			initialOrder = append(initialOrder, trial.Engine.ID)
+		}
+	}
+	selection := ""
+	if len(initialOrder) != 0 {
+		selection = " -engines " + strings.Join(initialOrder, ",")
+	}
+	fmt.Fprintf(&b, "\n## Reproduce\n\nUse the recorded commit, the Go toolchain in `go.mod` and CGO.\n\n"+
+		"```sh\ngo build -o dbbench ./cmd/dbbench\nGOMAXPROCS=%d ./dbbench run -profile %s -seed %d%s -output results\n```\n",
+		max(1, data.Host.GoMaxProcs), safe(data.Profile), data.Seed, selection)
 	return b.String()
 }
 

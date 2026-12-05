@@ -53,4 +53,4 @@ A future runtime can add engines through the [worker protocol](docs/worker-proto
 
 ## CI and publishing
 
-PRs and pushes to `main` run adapter tests and the smoke profile. The full benchmark runs Mondays at 03:00 UTC and on manual dispatch. Each Actions run publishes its job summary and uploads detailed Markdown and JSON. Successful full runs on `main` are archived on the `benchmark-history` branch and deployed to GitHub Pages. Pages shows the latest report, the history index and permanent run URLs.
+PRs and pushes to `main` run adapter tests and the smoke profile. The full benchmark runs Mondays at 03:00 UTC and on manual dispatch. Each Actions run publishes its job summary and uploads detailed Markdown and JSON. The publication workflow starts automatically after a successful full run on `main`. It archives the results on the `benchmark-history` branch and deploys them to GitHub Pages. To replay a deployment, manually dispatch **Publish benchmark results** with the original Benchmark run ID. Pages shows the latest report, the history index and permanent run URLs.
