@@ -55,7 +55,7 @@ A future runtime can add engines through the [worker protocol](docs/worker-proto
 
 The React explorer provides search by scenario, engine toggles, record-size and concurrency filters, sortable metric columns, operation-level latency details and CSV export of the visible rows. Filters are encoded in shareable run links. The history page links to each permanent run and its complete Markdown and JSON downloads.
 
-To build the website locally, prepare a history directory with each successful full run in `history/<run-id>/results.json`. Build the explorer with Node 24 and assemble the static site with the Go CLI.
+The repository keeps each successful full run in `history/<run-id>/results.json`. Build the explorer with Node 24 and assemble the static site with the Go CLI.
 
 ```sh
 npm --prefix web ci
@@ -67,4 +67,4 @@ Serve the `site` directory with a static HTTP server to preview the explorer.
 
 ## CI and publishing
 
-PRs and pushes to `main` run adapter tests and the smoke profile. The full benchmark runs Mondays at 03:00 UTC and on manual dispatch. Each Actions run publishes its job summary and uploads detailed Markdown and JSON. The publication workflow starts automatically after a successful full run on `main`. It archives the results on the `benchmark-history` branch and deploys them to GitHub Pages. To replay a deployment, manually dispatch **Publish benchmark results** with the original Benchmark run ID. Pages shows the latest report, the history index and permanent run URLs.
+PRs and pushes to `main` run adapter tests and the smoke profile. The full benchmark runs Mondays at 03:00 UTC and on manual dispatch. Each Actions run publishes its job summary and uploads detailed Markdown and JSON. The publication workflow starts automatically after a successful full run on `main`. It archives raw results in `history/` on `main` and deploys the explorer to GitHub Pages. To replay a deployment, manually dispatch **Publish benchmark results** with the original Benchmark run ID. Pages shows the latest report, the history index and permanent run URLs.
