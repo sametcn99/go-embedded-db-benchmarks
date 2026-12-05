@@ -53,7 +53,14 @@ func command(ctx context.Context, args []string) error {
 		}
 		fmt.Println("Scenarios")
 		for _, scenario := range scenarios {
-			fmt.Printf("  %-24s %-11s %d workers, %d operations\n", scenario.ID, scenario.Layer, scenario.Workers, scenario.Operations)
+			unit := "operations"
+			switch scenario.Operation {
+			case "reopen":
+				unit = "seed records"
+			case "file":
+				unit = "MiB per file pass"
+			}
+			fmt.Printf("  %-24s %-11s %d workers, %d %s\n", scenario.ID, scenario.Layer, scenario.Workers, scenario.Operations, unit)
 		}
 		return nil
 	case "run":
