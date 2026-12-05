@@ -22,7 +22,7 @@ Keys are unsigned nonnegative integers starting at zero. Where an engine accepts
 2. `x = (x XOR (x >> 27)) * 0x94d049bb133111eb`
 3. Return `x XOR (x >> 31)`.
 
-[Fixture test vectors](fixture-v1.json) are shared across runtimes. The workload trace is given by [plan in workload.go](../internal/bench/workload.go). The operation index starts at zero. Worker `w` processes indexes `w, w + workers, w + 2 * workers, …` in order. Revisions for updates equal the operation index plus one, and reads in mixed workloads use the immutable initial half of the fixture. HTTP insert, update and delete requests are part of the same trace, with unique mutation keys. The orchestrator always runs the filesystem baseline in Go.
+[Fixture test vectors](fixture-v1.json) are shared across runtimes. Random single-record mutations use a Fisher–Yates permutation of the fixture keys. For each position from the last key to index 1, add the payload generator constant to the seed state and swap the current key with the key at `mix(state) % (position + 1)`. The workload trace is given by [plan in workload.go](../internal/bench/workload.go). The operation index starts at zero. Worker `w` processes indexes `w, w + workers, w + 2 * workers, …` in order. Revisions for updates equal the operation index plus one, and reads in mixed workloads use the immutable initial half of the fixture. HTTP insert, update and delete requests are part of the same trace, with unique mutation keys. The orchestrator always runs the filesystem baseline in Go.
 
 ## Timing boundaries
 

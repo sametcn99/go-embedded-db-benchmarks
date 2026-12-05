@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 )
 
 var (
@@ -18,6 +19,8 @@ type Record struct {
 	Value []byte
 }
 
+// Store owns returned bytes and implements atomic insert of complete batches.
+// Workloads use nonnegative keys that fit in a signed 64-bit SQL integer.
 type Store interface {
 	Get(context.Context, uint64) ([]byte, error)
 	Insert(context.Context, []Record) error
@@ -38,16 +41,21 @@ type Info struct {
 type Adapter struct {
 	ID, Module, Durability string
 	Open                   func(string) (Store, string, error)
+	Capabilities           []string
+}
+
+func fullAdapter(id, module, durability string, open func(string) (Store, string, error)) Adapter {
+	return Adapter{id, module, durability, open, []string{"get", "insert", "update", "delete", "scan", "atomic_batch", "reopen"}}
 }
 
 var All = []Adapter{
-	{"sqlite", "github.com/mattn/go-sqlite3", "WAL, synchronous=FULL, serialized writers, eight connections", openSQLite},
-	{"duckdb", "github.com/duckdb/duckdb-go/v2", "File-backed WAL commits, four execution threads, eight connections, serialized writers", openDuck},
-	{"bbolt", "go.etcd.io/bbolt", "Synchronous write transactions, mmap", openBolt},
-	{"badger", "github.com/dgraph-io/badger/v4", "SyncWrites=true, conflict detection enabled", openBadger},
-	{"pebble", "github.com/cockroachdb/pebble", "WAL enabled, Sync on each batch, serialized writers", openPebble},
-	{"goleveldb", "github.com/syndtr/goleveldb", "WAL enabled, Sync on each batch, serialized writers", openLevel},
-	{"lmdb", "github.com/PowerDNS/lmdb-go", "Synchronous commit, mmap, 8 GiB map and 512 reader slots", openLMDB},
+	fullAdapter("sqlite", "github.com/mattn/go-sqlite3", "WAL, synchronous=FULL, serialized writers, eight connections", openSQLite),
+	fullAdapter("duckdb", "github.com/duckdb/duckdb-go/v2", "File-backed WAL commits, four execution threads, eight connections, serialized writers", openDuck),
+	fullAdapter("bbolt", "go.etcd.io/bbolt", "Synchronous write transactions, mmap", openBolt),
+	fullAdapter("badger", "github.com/dgraph-io/badger/v4", "SyncWrites=true, conflict detection enabled", openBadger),
+	fullAdapter("pebble", "github.com/cockroachdb/pebble", "WAL enabled, Sync on each batch, serialized writers", openPebble),
+	fullAdapter("goleveldb", "github.com/syndtr/goleveldb", "WAL enabled, Sync on each batch, serialized writers", openLevel),
+	fullAdapter("lmdb", "github.com/PowerDNS/lmdb-go", "Synchronous commit, mmap, 8 GiB map and 512 reader slots", openLMDB),
 }
 
 func Find(id string) (Adapter, error) {
@@ -72,5 +80,5 @@ func (a Adapter) Describe(nativeVersion string) Info {
 	if nativeVersion == "" {
 		nativeVersion = version
 	}
-	return Info{a.ID, nativeVersion, a.Module + " " + version, a.Durability, []string{"get", "insert", "update", "delete", "scan", "atomic_batch", "reopen"}}
+	return Info{a.ID, nativeVersion, a.Module + " " + version, a.Durability, slices.Clone(a.Capabilities)}
 }

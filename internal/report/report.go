@@ -164,7 +164,7 @@ func markdown(data bench.Report, detailed bool) string {
 			title = "HTTP request load"
 		}
 		fmt.Fprintf(&b, "## %s\n\n", title)
-		fmt.Fprintln(&b, "Median completed operations per second. A batch or range counts as one operation.")
+		fmt.Fprintln(&b, "Median completed operations per second. Repeat ranges appear in brackets. A batch or range counts as one operation.")
 		fmt.Fprintln(&b)
 		fmt.Fprint(&b, "| Scenario | Records | Value | Workers | Operations |")
 		for _, id := range engines {
@@ -192,7 +192,12 @@ func markdown(data bench.Report, detailed bool) string {
 						}
 						rates = append(rates, float64(completed)*1e9/float64(r.Wall))
 					}
-					fmt.Fprintf(&b, " %.1f |", median(rates))
+					mid := median(rates)
+					if len(rates) == 1 {
+						fmt.Fprintf(&b, " %.1f |", mid)
+					} else {
+						fmt.Fprintf(&b, " %.1f [%.1f–%.1f] |", mid, rates[0], rates[len(rates)-1])
+					}
 				case c.status == "" || c.status == "Passed":
 					fmt.Fprint(&b, " Missing |")
 				default:
@@ -251,18 +256,18 @@ func markdown(data bench.Report, detailed bool) string {
 	fmt.Fprintln(&b, methodology)
 	fmt.Fprintln(&b)
 	seen := make(map[string]bool)
-	fmt.Fprint(&b, "| Engine | Version | Driver | Commit and concurrency settings |\n| --- | --- | --- | --- |\n")
+	fmt.Fprint(&b, "| Engine | Version | Driver | Worker runtime | Commit and concurrency settings |\n| --- | --- | --- | --- | --- |\n")
 	for _, trial := range data.Trials {
 		e := trial.Engine
 		if e.ID == "filesystem" || seen[e.ID] {
 			continue
 		}
 		seen[e.ID] = true
-		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", safe(e.ID), safe(e.Version), safe(e.Driver), safe(e.Durability))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", safe(e.ID), safe(e.Version), safe(e.Driver), safe(trial.Runtime), safe(e.Durability))
 	}
 	fmt.Fprintf(&b, "\n## Reproduce\n\nBuild with the Go toolchain in `go.mod` and CGO enabled.\n\n"+
-		"```sh\ngo build -o dbbench ./cmd/dbbench\n./dbbench run -profile %s -seed %d -engines %s -output results\n```\n",
-		safe(data.Profile), data.Seed, strings.Join(engines, ","))
+		"```sh\ngo build -o dbbench ./cmd/dbbench\nGOMAXPROCS=%d ./dbbench run -profile %s -seed %d -engines %s -output results\n```\n",
+		max(1, data.Host.GoMaxProcs), safe(data.Profile), data.Seed, strings.Join(engines, ","))
 	return b.String()
 }
 

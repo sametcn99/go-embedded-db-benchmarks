@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/sametcn99/db-benchmarks/internal/engine"
@@ -123,7 +124,7 @@ func spawn(ctx context.Context, executable string, work Work) Trial {
 	}
 	sample, err := json.Marshal(work)
 	if err == nil {
-		cmd := exec.CommandContext(ctx, executable, "worker")
+		cmd := childCommand(ctx, executable, "worker")
 		cmd.Stdin, cmd.Stderr = bytes.NewReader(sample), os.Stderr
 		var out bytes.Buffer
 		cmd.Stdout = &out
@@ -143,6 +144,13 @@ func spawn(ctx context.Context, executable string, work Work) Trial {
 		trial.Results = append(trial.Results, Result{Scenario: s.ID, Status: "Failed", Reason: "worker: " + err.Error()})
 	}
 	return trial
+}
+
+func childCommand(ctx context.Context, executable, subcommand string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, executable, subcommand)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
+	return cmd
 }
 
 func validateTrial(work Work, trial Trial) error {

@@ -27,12 +27,35 @@ type outcome struct {
 	err   error
 }
 
-func plan(s Scenario, seed uint64, i int) operation {
-	shuffled := func(index int) uint64 {
-		// Select an affine permutation over the fixture for unique mutation keys.
-		step := s.Records/2 - 1
-		return (uint64(index)*uint64(step) + mix(seed)%uint64(s.Records)) % uint64(s.Records)
+func trace(s Scenario, seed uint64) []operation {
+	var permutation []uint64
+	switch s.Operation {
+	case "insert", "update", "delete":
+		if s.Order == "random" {
+			permutation = shuffledKeys(s.Records, seed)
+		}
 	}
+	ops := make([]operation, s.Operations)
+	for i := range ops {
+		ops[i] = plan(s, seed, i, permutation)
+	}
+	return ops
+}
+
+func shuffledKeys(count int, seed uint64) []uint64 {
+	keys := make([]uint64, count)
+	for i := range keys {
+		keys[i] = uint64(i)
+	}
+	for i := len(keys) - 1; i > 0; i-- {
+		seed += 0x9e3779b97f4a7c15
+		j := mix(seed) % uint64(i+1)
+		keys[i], keys[j] = keys[j], keys[i]
+	}
+	return keys
+}
+
+func plan(s Scenario, seed uint64, i int, permutation []uint64) operation {
 	random := mix(seed + uint64(i)*0x9e3779b97f4a7c15)
 	op := operation{Kind: s.Operation, Key: uint64(i), Count: 1}
 	switch s.Operation {
@@ -44,12 +67,12 @@ func plan(s Scenario, seed uint64, i int) operation {
 		op.Key = uint64(s.Records) + random%uint64(s.Records)
 	case "insert":
 		if s.Order == "random" {
-			op.Key = shuffled(i)
+			op.Key = permutation[i]
 		}
 		op.Key = uint64(s.Records) + op.Key*uint64(s.Batch)
 		op.Count = s.Batch
 	case "update", "delete":
-		op.Key = shuffled(i)
+		op.Key = permutation[i]
 		op.Revision = uint64(i) + 1
 	case "scan":
 		op.Key = random % uint64(s.Records-s.Batch+1)
@@ -114,11 +137,10 @@ func direct(ctx context.Context, db engine.Store, op operation, rows []engine.Re
 }
 
 func execute(ctx context.Context, s Scenario, seed uint64, invoke func(context.Context, operation, []engine.Record) outcome) ([]operation, []outcome, int64) {
-	ops := make([]operation, s.Operations)
+	ops := trace(s, seed)
 	values := make([][]engine.Record, len(ops))
 	results := make([]outcome, len(ops))
 	for i := range ops {
-		ops[i] = plan(s, seed, i)
 		if ops[i].Kind == "insert" || ops[i].Kind == "update" {
 			values[i] = records(seed, ops[i], s.ValueBytes)
 		}

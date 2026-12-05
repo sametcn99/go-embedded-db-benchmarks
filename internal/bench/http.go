@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -94,7 +93,7 @@ func measureHTTP(ctx context.Context, executable string, s Scenario, seed uint64
 	if err != nil {
 		return base, errors.Join(err, server.Close())
 	}
-	cmd := exec.CommandContext(ctx, executable, "http-client")
+	cmd := childCommand(ctx, executable, "http-client")
 	cmd.Stdin, cmd.Stderr = bytes.NewReader(request), os.Stderr
 	raw, runErr := cmd.Output()
 	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)

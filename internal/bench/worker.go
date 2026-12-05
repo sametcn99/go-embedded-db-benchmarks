@@ -194,10 +194,7 @@ func measure(ctx context.Context, work Work, adapter engine.Adapter, s Scenario,
 			result.fail(err)
 			return
 		}
-		ops = make([]operation, s.Operations)
-		for i := range ops {
-			ops[i] = plan(s, work.Seed, i)
-		}
+		ops = trace(s, work.Seed)
 	} else {
 		var outcomes []outcome
 		var wall int64

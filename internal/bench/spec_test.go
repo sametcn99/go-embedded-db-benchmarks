@@ -39,8 +39,7 @@ func TestHTTPTrace(t *testing.T) {
 		}
 		counts := make(map[string]int)
 		written := make(map[uint64]bool)
-		for i := range scenario.Operations {
-			op := plan(scenario, Seed, i)
+		for _, op := range trace(scenario, Seed) {
 			counts[op.Kind]++
 			if op.Kind != "get" {
 				if op.Key < uint64(scenario.Records/2) || written[op.Key] {
